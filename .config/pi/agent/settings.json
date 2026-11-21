@@ -1,0 +1,28 @@
+{
+  "defaultModel": "claude-sonnet-5-5",
+  "defaultProvider": "claude-bridge",
+  "defaultThinkingLevel": "medium",
+  "lastChangelogVersion": "1.6.0",
+  "packages": [
+    "npm:pi-mcp-adapter",
+    "npm:pi-web-access",
+    "npm:@juicesharp/rpiv-ask-user-question",
+    "npm:@firstpick/pi-themes-bundle",
+    "npm:@latentminds/pi-quotas",
+    "npm:pi-claude-bridge",
+    "npm:@juicesharp/rpiv-todo",
+    "npm:context-mode",
+    "npm:pi-simplify",
+    "npm:pi-vim",
+    "npm:pi-btw"
+  ],
+  "theme": "tokyo-night",
+  "extensions": [
+    "-builtin:mcp"
+  ],
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-committer\",\"scope\":\"user\"}": "0.16.1",
+    "{\"source\":\"npm:pi-mcp-adapter\",\"scope\":\"user\"}": "7.0.1",
+    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0"
+  }
+}
