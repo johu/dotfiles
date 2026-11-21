@@ -12,6 +12,17 @@ hl.bind(mod .. ' + SPACE', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call 
 -- bind = $mainMod, P, pseudo, # dwindle
 hl.bind(mod .. ' + T', hl.dsp.layout 'togglesplit', { desc = 'Toggle split' }) -- dwindle only
 hl.bind(mod .. ' + F1', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view keybindings', { desc = 'Show keybindings' })
+hl.bind(mod .. ' + ALT + A', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view audio', { desc = 'Views: Audio' })
+hl.bind(mod .. ' + ALT + B', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view bluetooth', { desc = 'Views: Bluetooth' })
+hl.bind(mod .. ' + ALT + C', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view clock', { desc = 'Views: Clock' })
+hl.bind(mod .. ' + ALT + D', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view calendar', { desc = 'Views: Calendar' })
+hl.bind(mod .. ' + ALT + G', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view gentoo', { desc = 'Views: Gentoo' })
+hl.bind(mod .. ' + ALT + I', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view aiusage', { desc = 'Views: AI usage' })
+hl.bind(mod .. ' + ALT + M', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view media', { desc = 'Views: Media' })
+hl.bind(mod .. ' + ALT + N', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view network', { desc = 'Views: Network' })
+hl.bind(mod .. ' + ALT + S', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view system', { desc = 'Views: System' })
+hl.bind(mod .. ' + ALT + T', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view notifications', { desc = 'Views: Notifications' })
+hl.bind(mod .. ' + ALT + W', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view weather', { desc = 'Views: Weather' })
 hl.bind('CTRL + ALT + L', hl.dsp.exec_cmd 'hyprlock', { desc = 'Lock screen' })
 hl.bind(mod .. ' + PRINT', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call capture window', { desc = 'Screenshot window' })
 hl.bind('PRINT', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call capture region', { desc = 'Screenshot region' })
