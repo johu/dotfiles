@@ -1773,7 +1773,7 @@ Item {
                 c.rows.push(["Autoconnect", sv ? yn(sv.autoconnect) : "–"]);
             }
             if (view.pskable(r))
-                c.rows.push(["Password", view.shownPskKey === r.key ? view.shownPsk : "••••••••   (p shows)"]);
+                c.rows.push(["Password", view.shownPskKey === r.key ? view.shownPsk : "••••••••", view.shownPskKey === r.key]);
             const acts = [];
             if (r.inRange)
                 acts.push(c.connected ? "↵ disconnect" : (r.known || view.isOpen(view.secLabel(n)) ? "↵ connect" : "↵ join"));
@@ -1925,8 +1925,10 @@ Item {
                             renderType: view.textRender
                         }
                         Text {
-                            x: 190
-                            width: parent.width - 190
+                            id: valueText
+
+                            x: 190 + (modelData.length > 2 ? 34 : 0)
+                            width: parent.width - x
                             height: parent.height
                             verticalAlignment: Text.AlignVCenter
                             text: modelData[1]
@@ -1934,6 +1936,19 @@ Item {
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSize + 2
                             elide: Text.ElideRight
+                            renderType: view.textRender
+                        }
+                        Text {
+                            visible: modelData.length > 2
+                            x: 190
+                            width: 26
+                            height: parent.height
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            text: modelData[2] ? "\uf070" : "\uf06e"
+                            color: Theme.subtext1
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSize + 4
                             renderType: view.textRender
                         }
                     }
@@ -2021,38 +2036,6 @@ Item {
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSize + 1
                     renderType: view.textRender
-                }
-            }
-
-            // action pills
-            Row {
-                x: 36
-                y: parent.height - 70
-                spacing: 10
-
-                Repeater {
-                    model: view.card ? view.card.actions : []
-
-                    Rectangle {
-                        required property string modelData
-
-                        width: pillText.implicitWidth + 28
-                        height: 32
-                        radius: 16
-                        color: Theme.base
-                        border.color: Theme.surface2
-
-                        Text {
-                            id: pillText
-
-                            anchors.centerIn: parent
-                            text: modelData
-                            color: Theme.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSize
-                            renderType: view.textRender
-                        }
-                    }
                 }
             }
         }
