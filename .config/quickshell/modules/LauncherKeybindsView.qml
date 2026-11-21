@@ -281,6 +281,12 @@ Item {
         return r.alts.map(a => a.join(" ")).join(" ").toLowerCase();
     }
 
+    // A filter searches ALL tabs: the results of every page are listed together, each section named
+    // "<tab> · <section>" (so "launcher" or "media" also finds a whole tab). Without a filter only the
+    // selected tab is shown.
+    readonly property bool searchAll: view.filter.trim() !== "" && view.pages.length > 1
+    readonly property bool singleCol: !view.searchAll && !!(view.page && view.page.singleColumn)
+
     readonly property var shownSections: {
         if (!view.page)
             return [];
@@ -289,13 +295,16 @@ Item {
             return view.page.sections;
         const words = q.split(/\s+/);
         const out = [];
-        for (const s of view.page.sections) {
-            const rows = s.rows.filter(r => {
-                const hay = (r.text + " " + view.rowKeysText(r) + " " + s.title).toLowerCase();
-                return words.every(w => hay.indexOf(w) >= 0);
-            });
-            if (rows.length > 0)
-                out.push({ title: s.title, color: s.color, rows: rows, breakBefore: s.breakBefore });
+        for (const pg of view.pages) {
+            for (const s of pg.sections) {
+                const title = view.pages.length > 1 ? pg.title + " · " + s.title : s.title;
+                const rows = s.rows.filter(r => {
+                    const hay = (r.text + " " + view.rowKeysText(r) + " " + title).toLowerCase();
+                    return words.every(w => hay.indexOf(w) >= 0);
+                });
+                if (rows.length > 0)
+                    out.push({ title: title, color: s.color, rows: rows });
+            }
         }
         return out;
     }
@@ -315,8 +324,8 @@ Item {
     // keys leaves the descriptions more room.
     readonly property int descX: {
         let m = 0;
-        if (view.page)
-            for (const s of view.page.sections)
+        for (const pg of (view.searchAll ? view.pages : (view.page ? [view.page] : [])))
+            for (const s of pg.sections)
                 for (const r of s.rows)
                     m = Math.max(m, r.alts.reduce((w, a) => w + view.capsWidth(a), 0) + (r.alts.length - 1) * 30);
         return Math.max(240, Math.min(380, Math.ceil(m) + 50));
@@ -328,7 +337,7 @@ Item {
         const screens = [];
         let cur = [[], []], c = 0, used = 0;
         let ok = true;
-        const single = !!(view.page && view.page.singleColumn);
+        const single = view.singleCol;
         const next = () => {
             if (single) {
                 // one column only: a full column continues on the next screen
@@ -390,7 +399,7 @@ Item {
                 return f.screens;
         }
         const full = view.flow(secs, view.availH, true).screens;
-        if (full.length > 1 && !(view.page && view.page.singleColumn))
+        if (full.length > 1 && !view.singleCol)
             full[full.length - 1] = view.balance(full[full.length - 1]);
         return full;
     }
@@ -631,7 +640,7 @@ Item {
                 width: tabText.implicitWidth + 24
                 height: 30
                 radius: 15
-                color: index === view.pageIndex ? Theme.surface2 : "transparent"
+                color: index === view.pageIndex && !view.searchAll ? Theme.surface2 : "transparent"
                 border.color: Theme.surface2
 
                 Text {
@@ -639,7 +648,7 @@ Item {
 
                     anchors.centerIn: parent
                     text: modelData.title
-                    color: index === view.pageIndex ? Theme.text : Theme.subtext1
+                    color: index === view.pageIndex && !view.searchAll ? Theme.text : Theme.subtext1
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontSize
                     renderType: view.textRender
