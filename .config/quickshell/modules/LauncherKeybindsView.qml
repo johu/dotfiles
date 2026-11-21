@@ -1,4 +1,5 @@
 import QtQuick
+import "LauncherKeysPage.js" as KeysPage
 import Quickshell
 import Quickshell.Io
 
@@ -237,7 +238,7 @@ Item {
     // One entry per source; add the launcher-views page here later.
     // Further pages (same shape as buildHyprPage() returns), e.g. the keys of
     // the launcher views; set by whoever hosts the view.
-    property var extraPages: []
+    property var extraPages: [KeysPage.build({ mauve: Theme.mauve, green: Theme.green, yellow: Theme.yellow, teal: Theme.teal, blue: Theme.blue })]
     readonly property var pages: view.loaded && !view.failed ? [view.buildHyprPage()].concat(view.extraPages) : []
     property int pageIndex: 0
     readonly property var page: view.pages.length > 0 ? view.pages[Math.min(view.pageIndex, view.pages.length - 1)] : null
@@ -264,7 +265,7 @@ Item {
                 return words.every(w => hay.indexOf(w) >= 0);
             });
             if (rows.length > 0)
-                out.push({ title: s.title, color: s.color, rows: rows });
+                out.push({ title: s.title, color: s.color, rows: rows, breakBefore: s.breakBefore });
         }
         return out;
     }
@@ -274,10 +275,20 @@ Item {
     readonly property int rowH: 32
     readonly property int headerH: 38
     readonly property int sectionGap: 14
-    readonly property int topH: view.pages.length > 1 ? 112 : 70
+    readonly property int topH: view.pages.length > 1 ? 106 : 70
     readonly property int availH: view.height - view.topH
     readonly property int colGap: 60
     readonly property int colW: Math.floor((view.width - view.colGap) / 2)
+    // The description column starts after the widest key group of the page (240..380 px), so a page with short
+    // keys leaves the descriptions more room.
+    readonly property int descX: {
+        let m = 0;
+        if (view.page)
+            for (const s of view.page.sections)
+                for (const r of s.rows)
+                    m = Math.max(m, r.alts.reduce((w, a) => w + view.capsWidth(a), 0) + (r.alts.length - 1) * 30);
+        return Math.max(240, Math.min(380, Math.ceil(m) + 50));
+    }
 
     function flow(sections, limit, allowSplit) {
         // returns { screens: [[col0, col1], ...], ok } ; items are
@@ -296,6 +307,12 @@ Item {
         };
         for (const s of sections) {
             const need = view.headerH + Math.min(2, s.rows.length) * view.rowH;
+            // a page may ask for a section to start the right column (`breakBefore`)
+            // (when the left column already overflowed, that height does not honour it: not ok, a taller one is tried)
+            if (s.breakBefore && used > 0 && c === 0)
+                next();
+            else if (s.breakBefore && c > 0 && !allowSplit)
+                ok = false;
             if (used > 0 && used + need > limit)
                 next();
             if (!allowSplit && used + view.headerH + s.rows.length * view.rowH > limit && used > 0)
@@ -343,7 +360,7 @@ Item {
     // lopsided). A section cut in the middle gets a "(continued)" header.
     function balance(screen) {
         const items = screen[0].concat(screen[1]);
-        const h = it => it.header ? view.headerH : view.rowH;
+        const h = it => it.header ? view.headerH + view.sectionGap : view.rowH;
         const total = items.reduce((n, it) => n + h(it), 0);
         let cum = 0, cut = items.length;
         for (let i = 0; i < items.length; i++) {
@@ -619,14 +636,18 @@ Item {
                         id: item
 
                         required property var modelData
+                        required property int index
 
                         width: view.colW
-                        height: modelData.header ? view.headerH : view.rowH
+                        // a header below other rows of the column gets the section gap above it
+                        readonly property int gapAbove: modelData.header && index > 0 ? view.sectionGap : 0
+                        height: modelData.header ? view.headerH + gapAbove : view.rowH
 
                         // section header
                         Item {
                             visible: item.modelData.header
                             anchors.fill: parent
+                            anchors.topMargin: item.gapAbove
 
                             Text {
                                 x: 4
@@ -716,8 +737,8 @@ Item {
                             }
 
                             Text {
-                                x: 380
-                                width: parent.width - 380
+                                x: view.descX
+                                width: parent.width - view.descX
                                 height: parent.height
                                 verticalAlignment: Text.AlignVCenter
                                 textFormat: Text.StyledText
