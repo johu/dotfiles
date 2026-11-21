@@ -13,7 +13,12 @@ Every subcommand prints one JSON object (or {"text": ...}); nothing needs root.
   stats [--refresh]        counts per repo / EAPI / category, slowest builds (cached 6 h)
   glsa [--refresh]         security advisories that affect this system (cached 6 h)
   glsa-text ID             the advisory text
-  live [--refresh]         installed live ebuilds, built age, upstream hash via smart-live-rebuild -p (cached 30 min)\n  flatpak [--refresh]      pending flatpak updates (cached 30 min)\n  pause [on|off|toggle]    flag file ~/.cache/portage-sync-paused
+  live [--refresh]         installed live ebuilds, built age, upstream hash via smart-live-rebuild -p (cached 30 min)
+  flatpak [--refresh]      pending flatpak updates (cached 30 min)
+  planet [--refresh]       blog posts of planet.gentoo.org as plain text with read state (feed cached 30 min,
+                           the cached copy is shown when offline)
+  planet-mark OP [ID ...]  OP: read | unread | allread; ID = post id (its URL); state in ~/.local/state/quickshell
+  pause [on|off|toggle]    flag file ~/.cache/portage-sync-paused
   sync-now                 drops the sync stamp and starts portage-sync.service
 
 --fixture DIR prints DIR/SUBCOMMAND.json instead (tests, mockups).
@@ -25,6 +30,12 @@ import subprocess
 import sys
 import time
 import glob
+import html
+import textwrap
+import urllib.request
+import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
+from urllib.parse import urlparse
 
 HOME = os.path.expanduser("~")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME", HOME + "/.cache"), "quickshell", "gentoo")
@@ -33,6 +44,10 @@ PAUSE_FLAG = os.path.join(HOME, ".cache", "portage-sync-paused")
 SYNC_STAMP = os.path.join(HOME, ".cache", "portage-sync.stamp")
 GAMEMODE = os.path.join(HOME, ".cache", "gamemode")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+PLANET_URL = os.environ.get("GENTOO_PLANET_URL") or "https://planet.gentoo.org/atom.xml"   # the env var is for tests
+PLANET_MAX_AGE = 30 * 60
+PLANET_WIDTH = 98           # columns the reader pane of the view can show
+PLANET_STATE = os.path.join(os.environ.get("XDG_STATE_HOME", HOME + "/.local/state"), "quickshell", "gentoo-planet.json")
 
 
 def run(cmd, timeout=120, env=None):
@@ -338,6 +353,198 @@ def cmd_news_mark(op, ids):
 
 
 # ---------------------------------------------------------------- build
+
+# ---- Planet Gentoo (blog posts of Gentoo developers) ----
+class _Plain(HTMLParser):
+    """HTML -> blocks [(kind, text)], kind: p | h | li | pre | quote."""
+
+    BLOCK = {"p", "div", "li", "pre", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "table", "tr", "br"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.blocks, self.buf, self.kind, self.skip, self.pre, self.quote = [], [], "p", 0, 0, 0
+
+    def flush(self):
+        text = "".join(self.buf)
+        self.buf = []
+        if self.kind != "pre":
+            text = re.sub(r"\s+", " ", text)
+        if text.strip():
+            self.blocks.append((self.kind, text.strip("\n") if self.kind == "pre" else text.strip()))
+        self.kind = "quote" if self.quote else "p"
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self.skip += 1
+        elif tag == "img":
+            self.buf.append("[image]")
+        elif tag in self.BLOCK:
+            self.flush()
+            if tag.startswith("h") and len(tag) == 2:
+                self.kind = "h"
+            elif tag == "li":
+                self.kind = "li"
+            elif tag == "pre":
+                self.kind, self.pre = "pre", self.pre + 1
+            elif tag == "blockquote":
+                self.quote += 1
+                self.kind = "quote"
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style"):
+            self.skip = max(0, self.skip - 1)
+        elif tag in self.BLOCK:
+            self.flush()
+            if tag == "pre":
+                self.pre = max(0, self.pre - 1)
+            elif tag == "blockquote":
+                self.quote = max(0, self.quote - 1)
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.buf.append(data)
+
+
+def html_to_text(src, width=PLANET_WIDTH):
+    p = _Plain()
+    p.feed(src or "")
+    p.flush()
+    out = []
+    for kind, text in p.blocks:
+        if kind == "pre":
+            lines = [("    " + l)[:width + 20] for l in text.split("\n")]
+        elif kind == "li":
+            lines = textwrap.wrap(text, width, initial_indent="  • ", subsequent_indent="    ")
+        elif kind == "quote":
+            lines = textwrap.wrap(text, width, initial_indent="  | ", subsequent_indent="  | ")
+        else:
+            lines = textwrap.wrap(text, width)
+        if kind in ("p", "h", "quote", "pre") and out and out[-1] != "":
+            out.append("")
+        out += lines
+        if kind == "h":
+            out.append("")
+    while out and out[-1] == "":
+        out.pop()
+    return "\n".join(out)
+
+
+def planet_epoch(s):
+    try:
+        from datetime import datetime
+        return int(datetime.fromisoformat((s or "").strip().replace("Z", "+00:00")).timestamp())
+    except Exception:
+        return 0
+
+
+def planet_parse(xml_bytes):
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    root = ET.fromstring(xml_bytes)
+    items = []
+    for e in root.findall("a:entry", ns):
+        txt = lambda path: (e.findtext(path, "", ns) or "").strip()
+        link = ""
+        for l in e.findall("a:link", ns):
+            if l.get("rel", "alternate") == "alternate":
+                link = l.get("href", "")
+                break
+        pid = txt("a:id") or link
+        epoch = planet_epoch(txt("a:updated") or txt("a:published"))
+        body = e.findtext("a:content", "", ns) or e.findtext("a:summary", "", ns) or ""
+        host = urlparse(link).netloc
+        items.append({"id": pid, "title": html.unescape(txt("a:title")), "author": txt("a:author/a:name"),
+                      "host": host, "link": link, "epoch": epoch,
+                      "posted": time.strftime("%Y-%m-%d", time.localtime(epoch)) if epoch else "",
+                      "body": html_to_text(body)})
+    items.sort(key=lambda i: -i["epoch"])
+    return items
+
+
+def planet_feed(refresh):
+    """(items, fetchedEpoch, error). Fresh cache, else the network, else the stale cache."""
+    path = os.path.join(CACHE, "planet.json")
+    cache = None
+    try:
+        with open(path) as f:
+            cache = json.load(f)
+    except Exception:
+        pass
+    if cache and not refresh and time.time() - cache.get("fetchedEpoch", 0) < PLANET_MAX_AGE:
+        return cache["items"], cache["fetchedEpoch"], ""
+    # a fetch that failed a moment ago is not repeated on every reload (offline: 10 s timeout each time)
+    fail = os.path.join(CACHE, "planet.fail")
+    if cache and not refresh:
+        try:
+            if time.time() - os.path.getmtime(fail) < 300:
+                return cache["items"], cache["fetchedEpoch"], "offline, showing the copy from the last fetch"
+        except OSError:
+            pass
+    try:
+        req = urllib.request.Request(PLANET_URL, headers={"User-Agent": "quickshell-gentoo-view"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            items = planet_parse(r.read())
+        if not items:
+            raise ValueError("feed without entries")
+        data = {"fetchedEpoch": int(time.time()), "items": items}
+        try:
+            os.makedirs(CACHE, exist_ok=True)
+            with open(path + ".tmp", "w") as f:
+                json.dump(data, f)
+            os.replace(path + ".tmp", path)
+        except OSError:
+            pass
+        try:
+            os.remove(fail)
+        except OSError:
+            pass
+        return items, data["fetchedEpoch"], ""
+    except Exception as ex:
+        msg = "offline" if isinstance(ex, OSError) else "feed unreadable"
+        try:
+            os.makedirs(CACHE, exist_ok=True)
+            open(fail, "w").close()
+        except OSError:
+            pass
+        if cache:
+            return cache["items"], cache["fetchedEpoch"], msg + ", showing the copy from the last fetch"
+        return [], 0, msg
+
+
+def planet_read_state():
+    try:
+        with open(PLANET_STATE) as f:
+            return json.load(f).get("read", {})
+    except Exception:
+        return {}
+
+
+def cmd_planet(refresh):
+    items, fetched, error = planet_feed(refresh)
+    read = planet_read_state()
+    for i in items:
+        i["state"] = "read" if i["id"] in read else "unread"
+    unread = sum(1 for i in items if i["state"] == "unread")
+    emit({"items": items, "unread": unread, "read": len(items) - unread, "checkedEpoch": fetched, "error": error})
+
+
+def cmd_planet_mark(op, ids):
+    read = planet_read_state()
+    now = int(time.time())
+    if op == "allread":
+        ids = [i["id"] for i in planet_feed(False)[0]]
+    for i in ids:
+        if op in ("read", "allread"):
+            read.setdefault(i, now)
+        elif op == "unread":
+            read.pop(i, None)
+    # forget posts that left the feed long ago
+    read = {k: v for k, v in read.items() if now - v < 180 * 86400}
+    os.makedirs(os.path.dirname(PLANET_STATE), exist_ok=True)
+    with open(PLANET_STATE + ".tmp", "w") as f:
+        json.dump({"read": read}, f)
+    os.replace(PLANET_STATE + ".tmp", PLANET_STATE)
+    emit({"ok": True})
+
 
 def oldest_emerge_start():
     """Start epoch of the longest running real (non-pretend) emerge, 0 when none runs."""
@@ -771,6 +978,10 @@ def main():
         cmd_live(refresh)
     elif cmd == "flatpak":
         cmd_flatpak(refresh)
+    elif cmd == "planet":
+        cmd_planet(refresh)
+    elif cmd == "planet-mark" and rest:
+        cmd_planet_mark(rest[0], rest[1:])
     elif cmd == "sync-now":
         cmd_sync_now()
     else:

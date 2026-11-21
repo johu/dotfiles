@@ -507,12 +507,24 @@ Item {
             size: Theme.fontSize
         }
 
+        // unread blog posts of Planet Gentoo (the News page has them on its second tab)
+        GText {
+            visible: view.planetD.unread > 0
+            x: 24
+            y: parent.height - 68
+            width: parent.width - 48
+            height: 24
+            text: view.planetD.unread + " new blog " + (view.planetD.unread === 1 ? "post" : "posts") + " on Planet Gentoo"
+            color: Theme.mauve
+            size: Theme.fontSize - 1
+        }
+
         GText {
             x: 24
             y: parent.height - 38
             width: parent.width - 48
             height: 24
-            text: view.newsD.unread === 0 ? (view.newsD.read + view.newsD.unread) + " items, all read" + (view.newsD.hidden > 0 ? " · " + view.newsD.hidden + " hidden" : "") : view.newsD.unread + " of " + (view.newsD.read + view.newsD.unread) + " items unread"
+            text: (view.newsD.unread === 0 ? (view.newsD.read + view.newsD.unread) + " items, all read" + (view.newsD.hidden > 0 ? " · " + view.newsD.hidden + " hidden" : "") : view.newsD.unread + " of " + (view.newsD.read + view.newsD.unread) + " items unread")
             color: GentooStyle.faint
             size: Theme.fontSize - 1
         }

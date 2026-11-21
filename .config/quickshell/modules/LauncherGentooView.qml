@@ -45,6 +45,8 @@ Item {
     // ---- data ----
     readonly property var syncD: Object.assign(({ timerActive: false, interval: "", first: "", nextEpoch: 0, lastTriggerEpoch: 0, service: "", result: "", gamemode: false, paused: false, emergeRunning: false, lastSyncEpoch: 0, repos: [], runs: [] }), syncJ.data ?? ({}))
     readonly property var newsD: Object.assign(({ items: [], unread: 0, read: 0, hidden: 0 }), newsJ.data ?? ({}))
+    // Planet Gentoo blog posts (scripts/gentoo.py planet): items with their own read state
+    readonly property var planetD: Object.assign(({ items: [], unread: 0, read: 0, checkedEpoch: 0, error: "" }), planetJ.data ?? ({}))
     readonly property var buildD: Object.assign(({ running: false, session: [], current: null, logPath: "", logTail: [], average: ({}), makeopts: "", emergeProcs: 0, load: 0, recent: [], todayCount: 0, todaySince: 0 }), buildJ.data ?? ({}))
     readonly property var hkD: Object.assign(({ cfgCount: 0, cfgFiles: [], depclean: ({ world: 0, system: 0, required: 0, remove: 0, packages: [] }), distfiles: ({ files: 0, reclaimBytes: 0, totalBytes: 0 }), binpkgs: ({ clean: true, reclaimBytes: 0, files: 0 }), notInTree: [], kernels: ({ running: "", latest: "", list: [], reboot: false }), failed: [], tmpdir: "/var/tmp/portage", checkedEpoch: 0 }), hkJ.data ?? ({}))
     readonly property var statsD: Object.assign(({ installed: 0, installedByRepo: [], treeByRepo: [], treeTotal: 0, eapiInstalled: [], eapiTree: [], categories: [], slowest: [], checkedEpoch: 0 }), statsJ.data ?? ({}))
@@ -61,6 +63,7 @@ Item {
     readonly property bool haveCore: Dependencies.has("portageq")
 
     readonly property int unreadNews: view.newsD.unread
+    readonly property int unreadPosts: view.planetD.unread
     readonly property bool securityAffected: view.glsaD.affected.length > 0
 
     function ageText(epoch) {
@@ -74,6 +77,7 @@ Item {
     function reloadAll(force) {
         syncJ.reload();
         newsJ.reload();
+        planetJ.reload(force ? ["--refresh"] : []);
         buildJ.reload();
         hkJ.reload(force ? ["--refresh"] : []);
         statsJ.reload(force ? ["--refresh"] : []);
@@ -99,6 +103,12 @@ Item {
         id: newsJ
         base: view.base
         args: ["news"]
+    }
+
+    GentooJson {
+        id: planetJ
+        base: view.base
+        args: ["planet"]
     }
 
     GentooJson {
@@ -295,6 +305,16 @@ Item {
         actionProc.running = true;
     }
 
+    function markPlanet(op, ids) {
+        if (view.fixture) {
+            console.log("GENTOO-ACTION planet " + op + " " + ids.join(" "));
+            return;
+        }
+        actionProc.command = view.base.concat(["planet-mark", op], ids);
+        actionProc.after = "";
+        actionProc.running = true;
+    }
+
     Process {
         id: actionProc
 
@@ -307,6 +327,7 @@ Item {
                 view.toast(actionProc.after);
             syncJ.reload();
             newsJ.reload();
+            planetJ.reload();
         }
     }
 

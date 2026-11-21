@@ -1,25 +1,40 @@
 import QtQuick
+import Quickshell
 import "GentooParse.js" as P
 
-// News page: item list on the left, the selected item's text on the right. The state
-// lives in /var/lib/gentoo/news (read / unread lists, group-writable, no root needed);
-// "hidden" items are known to portage but not in eselect's list (purged).
+// News page: item list on the left, the selected item's text on the right. Two sources, Tab switches:
+// "portage" = the news that applies to installed packages; the state lives in /var/lib/gentoo/news (read /
+// unread lists, group-writable, no root needed), "hidden" items are known to portage but not in eselect's list
+// (purged). "planet" = the blog posts of planet.gentoo.org (scripts/gentoo.py planet), read state in
+// ~/.local/state/quickshell/gentoo-planet.json; Enter opens a post in the browser, y copies its link.
 Item {
     id: page
 
     property var view
 
+    property string source: "portage"
+    readonly property bool planet: page.source === "planet"
     property bool showHidden: false
     property bool confirmPurge: false
     property int cur: 0
     property string curId: ""
 
     readonly property var all: view.newsD.items
-    readonly property var items: showHidden ? all : all.filter(i => i.state !== "hidden")
+    readonly property var items: page.planet ? view.planetD.items : (showHidden ? all : all.filter(i => i.state !== "hidden"))
     readonly property var sel: items.length > 0 ? items[Math.min(cur, items.length - 1)] : null
-    readonly property string note: "items that apply to installed packages · " + (view.newsD.read + view.newsD.unread) + " items, " + view.newsD.unread + " unread" + (view.newsD.hidden > 0 ? " · " + view.newsD.hidden + " hidden" : "")
+    readonly property string planetNote: "blog posts of Gentoo developers · " + view.planetD.items.length + " posts, " + view.planetD.unread + " unread" + (view.planetD.checkedEpoch > 0 ? " · fetched " + view.ageText(view.planetD.checkedEpoch) : "") + (view.planetD.error !== "" ? " · " + view.planetD.error : "")
+    readonly property string note: page.planet ? page.planetNote : "items that apply to installed packages · " + (view.newsD.read + view.newsD.unread) + " items, " + view.newsD.unread + " unread" + (view.newsD.hidden > 0 ? " · " + view.newsD.hidden + " hidden" : "")
 
-    readonly property var hints: confirmPurge ? [[
+    readonly property var hints: page.planet ? [[
+                { keys: ["j", "k"], text: "move" },
+                { keys: ["PgDn"], text: "scroll text" },
+                { keys: ["↵"], text: "open in browser" },
+                { keys: ["y"], text: "copy link" },
+                { keys: ["m"], text: "read / unread" },
+                { keys: ["A"], text: "all read" },
+                { keys: ["Tab"], text: "portage" },
+                { keys: ["Esc"], text: "back" }
+            ]] : confirmPurge ? [[
                 { keys: ["y"], text: "purge" },
                 { keys: ["Esc"], text: "cancel" }
             ]] : [[
@@ -30,6 +45,7 @@ Item {
                 { keys: ["d"], text: "hide item", ghost: !sel || sel.state !== "read" },
                 { keys: ["P"], text: "purge read" },
                 { keys: ["h"], text: showHidden ? "hide hidden" : "show hidden" },
+                { keys: ["Tab"], text: "planet" },
                 { keys: ["Esc"], text: "back" }
             ]]
 
@@ -37,17 +53,79 @@ Item {
         const i = page.items.findIndex(x => x.id === page.curId);
         page.cur = i >= 0 ? i : Math.min(page.cur, Math.max(0, page.items.length - 1));
         page.curId = page.items.length > 0 ? page.items[page.cur].id : "";
+        // A reload replaces the list model, which scrolls the list back to the top while the selection keeps its
+        // index (it then looks as if the selection jumped to the top): bring the selected row back into view.
+        Qt.callLater(() => list.positionViewAtIndex(page.cur, ListView.Contain));
     }
 
     onCurChanged: {
-        if (page.sel)
-            page.curId = page.sel.id;
+        // from the index, not from `sel`: that binding may not have been re-evaluated yet when this handler runs,
+        // and a stale id made the selection snap back to the previous item on the next reload
+        if (page.items.length > 0)
+            page.curId = page.items[Math.min(page.cur, page.items.length - 1)].id;
         list.positionViewAtIndex(page.cur, ListView.Contain);
         flick.contentY = 0;
     }
 
     function scrollBy(dy) {
         flick.contentY = Math.max(0, Math.min(Math.max(0, flick.contentHeight - flick.height), flick.contentY + dy));
+    }
+
+    // m: toggles read / unread; marking an item read moves on to the next one (mail style), marking it unread stays
+    function toggleRead() {
+        const sel = page.sel;
+        if (!sel)
+            return;
+        const toRead = sel.state !== "read";
+        if (page.planet)
+            view.markPlanet(toRead ? "read" : "unread", [sel.id]);
+        else
+            view.markNews(toRead ? "read" : "unread", [sel.id]);
+        if (toRead && page.cur < page.items.length - 1)
+            page.cur++;
+    }
+
+    function setSource(s) {
+        page.source = s;
+        page.cur = 0;
+        page.curId = page.items.length > 0 ? page.items[0].id : "";
+        flick.contentY = 0;
+    }
+
+    // keys of the planet tab (the shared ones, j / k / PgDn / g, stay in handleKey)
+    function planetKey(event, shift) {
+        const ctrl = event.modifiers & Qt.ControlModifier;
+        const sel = page.sel;
+        switch (event.key) {
+        case Qt.Key_M:
+            page.toggleRead();
+            return true;
+        case Qt.Key_A:
+            if (shift && view.planetD.unread > 0)
+                view.markPlanet("allread", []);
+            return true;
+        case Qt.Key_Return:
+        case Qt.Key_Enter:
+        case Qt.Key_O:
+            if (sel && sel.link) {
+                // opening does not mark the post read: that is done by hand with m
+                Quickshell.execDetached(["xdg-open", sel.link]);
+            }
+            return true;
+        case Qt.Key_Y:
+            if (sel && sel.link) {
+                Quickshell.execDetached(["wl-copy", sel.link]);
+                view.toast("Link copied");
+            }
+            return true;
+        // portage-only keys: nothing to purge or hide here
+        case Qt.Key_D:
+            return !ctrl;
+        case Qt.Key_P:
+        case Qt.Key_H:
+            return true;
+        }
+        return false;
     }
 
     function handleEscape() {
@@ -68,6 +146,12 @@ Item {
             }
             return true;
         }
+        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            page.setSource(page.planet ? "portage" : "planet");
+            return true;
+        }
+        if (page.planet && page.planetKey(event, shift))
+            return true;
         switch (event.key) {
         case Qt.Key_J:
         case Qt.Key_Down:
@@ -98,8 +182,7 @@ Item {
             }
             return false;
         case Qt.Key_M:
-            if (page.sel)
-                view.markNews(page.sel.state === "read" ? "unread" : "read", [page.sel.id]);
+            page.toggleRead();
             return true;
         case Qt.Key_A:
             if (shift && view.newsD.unread > 0)
@@ -120,19 +203,54 @@ Item {
     }
 
     // ---- list ----
-    GText {
+    // source tabs with their unread counts
+    Row {
         x: 0
         y: 0
-        height: 24
-        text: "RECENT"
-        color: GentooStyle.faint
-        size: Theme.fontSize - 3
-        font.letterSpacing: 1
+        height: 30
+        spacing: 8
+
+        Repeater {
+            model: [{ id: "portage", label: "Portage", n: view.newsD.unread }, { id: "planet", label: "Planet", n: view.planetD.unread }]
+
+            Rectangle {
+                id: chip
+
+                required property var modelData
+                readonly property bool on: modelData.id === page.source
+
+                width: chipText.implicitWidth + 28
+                height: 30
+                radius: 15
+                color: chip.on ? GentooStyle.rowSelected : "transparent"
+                border.width: 1
+                border.color: chip.on ? Theme.mauve : Theme.surface2
+
+                GText {
+                    id: chipText
+
+                    anchors.centerIn: parent
+                    text: chip.modelData.label
+                    strong: chip.on
+                    color: chip.on ? Theme.text : view.dim
+                    size: Theme.fontSize
+                    // the count: only when something is unread
+                    textFormat: Text.StyledText
+                    elide: Text.ElideNone
+                    Component.onCompleted: text = Qt.binding(() => chip.modelData.label + (chip.modelData.n > 0 ? "  <font color=\"" + Theme.mauve + "\">" + chip.modelData.n + "</font>" : ""))
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: page.setSource(chip.modelData.id)
+                }
+            }
+        }
     }
 
     Rectangle {
         x: 0
-        y: 28
+        y: 36
         width: Math.round(page.width * 0.4)
         height: 1
         color: Theme.surface2
@@ -142,9 +260,9 @@ Item {
         id: list
 
         x: 0
-        y: 36
+        y: 44
         width: Math.round(page.width * 0.4)
-        height: page.height - 36
+        height: page.height - 44
         clip: true
         interactive: false
         model: page.items
@@ -182,7 +300,7 @@ Item {
                 y: 4
                 width: parent.width - 56
                 height: 20
-                text: modelData.posted + (modelData.repo !== "gentoo" ? " · " + modelData.repo : "")
+                text: page.planet ? modelData.posted + " · " + modelData.author : modelData.posted + (modelData.repo !== "gentoo" ? " · " + modelData.repo : "")
                 color: view.dim
                 size: Theme.fontSize - 2
             }
@@ -207,13 +325,13 @@ Item {
     EmptyState {
         visible: page.items.length === 0
         x: 0
-        y: 36
+        y: 44
         width: Math.round(page.width * 0.4)
-        height: page.height - 36
+        height: page.height - 44
         illustration: "news.svg"
         imageSize: 150
-        title: "No news"
-        hint: view.newsD.hidden > 0 ? "h shows " + view.newsD.hidden + " hidden items" : "nothing applies to this system"
+        title: page.planet ? (view.planetD.error !== "" ? "Feed not available" : (view.planetD.checkedEpoch > 0 ? "No posts" : "Loading posts")) : "No news"
+        hint: page.planet ? (view.planetD.error !== "" ? view.planetD.error + " · r tries again" : "planet.gentoo.org") : (view.newsD.hidden > 0 ? "h shows " + view.newsD.hidden + " hidden items" : "nothing applies to this system")
         textRender: view.textRender
     }
 
@@ -247,7 +365,7 @@ Item {
             height: 24
             color: view.dim
             size: Theme.fontSize - 1
-            text: page.sel ? page.sel.author.replace(/\s*<.*>/, "") + " · posted " + page.sel.posted + (page.sel.revision !== "" ? " · revision " + page.sel.revision : "") + " · " + page.sel.state : ""
+            text: !page.sel ? "" : (page.planet ? page.sel.author + " · " + page.sel.host + " · posted " + page.sel.posted + " · " + page.sel.state : page.sel.author.replace(/\s*<.*>/, "") + " · posted " + page.sel.posted + (page.sel.revision !== "" ? " · revision " + page.sel.revision : "") + " · " + page.sel.state)
         }
 
         Rectangle {
