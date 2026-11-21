@@ -221,12 +221,16 @@ Item {
             }
             byCat[n] = order.reduce((acc, w) => acc.concat(groups[w]), []); // no flatMap in this Qt's JS engine
         }
+        // the hardware keys (printed on the keyboard) get a page of their own, see buildMediaPage()
+        const media = byCat["Media & hardware"] ?? [];
+        delete byCat["Media & hardware"];
         const names = Object.keys(byCat);
         const ordered = view.categoryOrder.filter(n => byCat[n]).concat(names.filter(n => !view.categoryOrder.includes(n) && n !== "Other").sort()).concat(byCat["Other"] ? ["Other"] : []);
         let extra = 0;
         return {
             id: "hyprland",
             title: "Hyprland",
+            media: media,
             sections: ordered.map(n => ({
                         title: n,
                         color: view.categoryColor[n] ?? view.extraColors[extra++ % view.extraColors.length],
@@ -235,11 +239,37 @@ Item {
         };
     }
 
+    // Page of the hardware keys (brightness / volume / playback / mic): one section per family, every key
+    // with the description of its bind; binds that fit no family go to "Other keys".
+    function buildMediaPage(rows) {
+        // in order of use (brightness is used least); every section has its own colour
+        const families = [["Volume", /volume|^mute/i, Theme.blue], ["Playback", /^(play|pause|next|prev)/i, Theme.mauve], ["Microphone", /mic/i, Theme.green], ["Brightness", /brightness/i, Theme.yellow]];
+        const secs = families.map(f => ({ title: f[0], color: f[2], rows: [] }));
+        const rest = [];
+        // microphone first: "Mic mute" would otherwise count as "mute"
+        const order = [2, 0, 1, 3];
+        for (const r of rows) {
+            const i = order.find(k => families[k][1].test(r.text));
+            (i === undefined ? rest : secs[i].rows).push(r);
+        }
+        if (rest.length > 0)
+            secs.push({ title: "Other keys", color: view.categoryColor["Other"], rows: rest });
+        return { id: "media", title: "Media keys", singleColumn: true, sections: secs.filter(x => x.rows.length > 0) };
+    }
+
+    function buildPages() {
+        const h = view.buildHyprPage();
+        const pages = [h];
+        if (h.media.length > 0)
+            pages.push(view.buildMediaPage(h.media));
+        return pages.concat(view.extraPages);
+    }
+
     // One entry per source; add the launcher-views page here later.
     // Further pages (same shape as buildHyprPage() returns), e.g. the keys of
     // the launcher views; set by whoever hosts the view.
     property var extraPages: [KeysPage.build({ mauve: Theme.mauve, green: Theme.green, yellow: Theme.yellow, teal: Theme.teal, blue: Theme.blue })]
-    readonly property var pages: view.loaded && !view.failed ? [view.buildHyprPage()].concat(view.extraPages) : []
+    readonly property var pages: view.loaded && !view.failed ? view.buildPages() : []
     property int pageIndex: 0
     readonly property var page: view.pages.length > 0 ? view.pages[Math.min(view.pageIndex, view.pages.length - 1)] : null
 
@@ -275,6 +305,8 @@ Item {
     readonly property int rowH: 32
     readonly property int headerH: 38
     readonly property int sectionGap: 14
+    // width of the icon slot in the header; the filter field starts after it
+    readonly property int iconW: 46
     readonly property int topH: view.pages.length > 1 ? 106 : 70
     readonly property int availH: view.height - view.topH
     readonly property int colGap: 60
@@ -296,7 +328,15 @@ Item {
         const screens = [];
         let cur = [[], []], c = 0, used = 0;
         let ok = true;
+        const single = !!(view.page && view.page.singleColumn);
         const next = () => {
+            if (single) {
+                // one column only: a full column continues on the next screen
+                screens.push(cur);
+                cur = [[], []];
+                used = 0;
+                return;
+            }
             c++;
             used = 0;
             if (c > 1) {
@@ -350,7 +390,7 @@ Item {
                 return f.screens;
         }
         const full = view.flow(secs, view.availH, true).screens;
-        if (full.length > 1)
+        if (full.length > 1 && !(view.page && view.page.singleColumn))
             full[full.length - 1] = view.balance(full[full.length - 1]);
         return full;
     }
@@ -508,13 +548,15 @@ Item {
     // ---- header: title, page tabs, filter field ----
     Text {
         x: 0
-        y: 0
-        height: 52
+        y: 4
+        width: view.iconW
+        height: 44
         verticalAlignment: Text.AlignVCenter
-        text: "Keybindings"
-        color: Theme.text
+        // the view's tile icon instead of a title word, like the logo of the other views
+        text: "\uf11c"
+        color: Theme.maroon
         font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSize + 12
+        font.pixelSize: 38
         font.bold: true
         renderType: view.textRender
     }
@@ -522,9 +564,9 @@ Item {
     Rectangle {
         id: field
 
-        x: 270
+        x: view.iconW + 18
         y: 4
-        width: view.width - 270
+        width: view.width - x
         height: 44
         radius: 14
         color: Theme.base
