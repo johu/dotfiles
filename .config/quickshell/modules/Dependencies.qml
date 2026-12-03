@@ -98,7 +98,58 @@ QtObject {
         { id: "systemctl", names: ["systemctl"], feature: "Service checks, power actions", required: true,
           pkg: "sys-apps/systemd" },
         { id: "python3", names: ["python3"], feature: "System monitor, lyrics, agent usage", required: false,
-          pkg: "dev-lang/python" }
+          pkg: "dev-lang/python" },
+
+        { id: "nm-applet", names: ["nm-applet"], feature: "Wi-Fi secret agent (stores saved passwords)", required: true,
+          pkg: "gnome-extra/nm-applet" },
+        { id: "playerctl", names: ["playerctl"], feature: "Media keys", required: false,
+          pkg: "media-sound/playerctl" },
+        { id: "wpctl", names: ["wpctl"], feature: "Mute and mic mute keys", required: false,
+          pkg: "media-video/wireplumber" },
+        { id: "pw-play", names: ["pw-play"], feature: "Clock alarm sound", required: false,
+          pkg: "media-video/pipewire" },
+        { id: "timedatectl", names: ["timedatectl"], feature: "Clock timezone", required: false,
+          pkg: "sys-apps/systemd" },
+        { id: "killall", names: ["killall"], feature: "Portal restart at login", required: false,
+          pkg: "sys-process/psmisc" },
+        { id: "logger", names: ["logger"], feature: "Portal restart at login", required: false,
+          pkg: "sys-apps/util-linux" },
+        { id: "sensors", names: ["sensors"], feature: "System monitor temperatures", required: false,
+          pkg: "sys-apps/lm-sensors" },
+        { id: "pwvucontrol", names: ["pwvucontrol"], feature: "Volume: open mixer", required: false,
+          pkg: "media-sound/pwvucontrol" },
+        { id: "blueman-manager", names: ["blueman-manager"], feature: "Bluetooth: open manager", required: false,
+          pkg: "net-wireless/blueman" },
+        { id: "plasma-apply-colorscheme", names: ["plasma-apply-colorscheme"], feature: "Qt color scheme at login", required: false,
+          pkg: "kde-plasma/plasma-workspace" },
+        { id: "ghostty", names: ["ghostty"], feature: "Terminal", required: false,
+          pkg: "gui-terms/ghostty" },
+        { id: "nautilus", names: ["nautilus"], feature: "File manager", required: false,
+          pkg: "gnome-base/nautilus" },
+        { id: "zen", names: ["zen"], feature: "Browser", required: false,
+          pkg: "www-client/zen-bin" },
+        { id: "portal", names: ["/usr/libexec/xdg-desktop-portal"], feature: "Portals (started by xdg-desktop-portal.sh)", required: true,
+          pkg: "sys-apps/xdg-desktop-portal" },
+        { id: "portal-hyprland", names: ["/usr/libexec/xdg-desktop-portal-hyprland"], feature: "Screen sharing portal", required: true,
+          pkg: "gui-libs/xdg-desktop-portal-hyprland" }
+    ]
+
+    // Python modules the helper scripts import (checked with python3).
+    readonly property var pyModules: [
+        { id: "py-dbus", modules: "dbus", feature: "Bluetooth pairing agent (bt-agent.py)", required: false,
+          pkg: "dev-python/dbus-python" },
+        { id: "py-gi", modules: "gi", feature: "Bluetooth pairing agent (bt-agent.py)", required: false,
+          pkg: "dev-python/pygobject" }
+    ]
+
+    // Names that must exist on the session bus (running or D-Bus-activatable).
+    readonly property var busNames: [
+        { id: "secret-service", bus: "org.freedesktop.secrets", feature: "Secret Service: saved Wi-Fi passwords and keyrings", required: true,
+          pkg: "gnome-base/gnome-keyring (USE pam systemd)" },
+        { id: "portal-desktop", bus: "org.freedesktop.portal.Desktop", feature: "Desktop portals", required: true,
+          pkg: "sys-apps/xdg-desktop-portal" },
+        { id: "portal-hyprland-impl", bus: "org.freedesktop.impl.portal.desktop.hyprland", feature: "Screen sharing / capture portal", required: false,
+          pkg: "gui-libs/xdg-desktop-portal-hyprland" }
     ]
 
     // Units that must be running (needs systemctl). scope: user or system.
@@ -122,10 +173,21 @@ QtObject {
         { id: "NetworkManager", unit: "NetworkManager.service", scope: "system", feature: "Network card", required: false,
           pkg: "net-misc/networkmanager" },
         { id: "bluetooth", unit: "bluetooth.service", scope: "system", feature: "Bluetooth card", required: false,
-          pkg: "net-wireless/bluez" }
+          pkg: "net-wireless/bluez" },
+        { id: "upower", unit: "upower.service", scope: "system", feature: "Battery and power", required: false,
+          pkg: "sys-power/upower" },
+        { id: "power-profiles-daemon", unit: "power-profiles-daemon.service", scope: "system", feature: "Power profiles", required: false,
+          pkg: "sys-power/power-profiles-daemon" },
+        { id: "nm-applet-service", unit: "nm-applet.service", scope: "user", feature: "Wi-Fi secret agent running", required: false,
+          pkg: "gnome-extra/nm-applet" },
+        { id: "cliphist-service", unit: "cliphist.service", scope: "user", feature: "Clipboard history recording", required: false,
+          pkg: "app-misc/cliphist" }
     ]
 
-    readonly property var entries: root.manifest.concat(root.services.map(e => Object.assign({ names: [e.unit] }, e)))
+    readonly property var entries: root.manifest
+        .concat(root.services.map(e => Object.assign({ names: [e.unit] }, e)))
+        .concat(root.pyModules.map(e => Object.assign({ names: [e.modules] }, e)))
+        .concat(root.busNames.map(e => Object.assign({ names: [e.bus] }, e)))
 
     // Optimistic until the first probe lands, so nothing flashes "missing".
     property bool ready: false
@@ -165,6 +227,10 @@ QtObject {
             return name + " " + p.version + " is too old, need " + e.min + " or newer";
         if (p.reason === "not running")
             return e.unit + " is not running - systemctl" + (e.scope === "user" ? " --user" : "") + " enable --now " + e.unit;
+        if (p.reason === "no provider")
+            return e.bus + " has no provider on the session bus - install " + e.pkg;
+        if (e.modules)
+            return "python module " + e.modules + " not importable - install " + e.pkg;
         return name + " not found - install " + e.pkg;
     }
 
@@ -212,9 +278,13 @@ QtObject {
         for (const e of root.entries) {
             if (e.unit && !found.systemctl)
                 continue;
+            if (e.bus && found["busctl"] === undefined)
+                continue;
+            if (e.modules && !found.python3)
+                continue;
             const base = { id: e.id, feature: e.feature, required: e.required, version: "" };
             if (!found[e.id]) {
-                list.push(Object.assign(base, { reason: e.unit ? "not running" : "missing" }));
+                list.push(Object.assign(base, { reason: e.unit ? "not running" : e.bus ? "no provider" : "missing" }));
                 continue;
             }
             const m = /\d+(?:\.\d+)+/.exec(versions[e.id] ?? "");
@@ -299,6 +369,24 @@ QtObject {
         'done <<EOF',
         '$QS_DEPS',
         'EOF',
+        'if command -v python3 >/dev/null 2>&1; then',
+        '  while IFS="|" read -r id mods; do',
+        '    [ -n "$id" ] || continue',
+        '    if python3 -c "import $mods" >/dev/null 2>&1; then printf "%s\\t%s\\t\\n" "$id" "$mods"; else printf "%s\\t\\t\\n" "$id"; fi',
+        '  done <<EOF',
+        '$QS_PY',
+        'EOF',
+        'fi',
+        'if command -v busctl >/dev/null 2>&1; then',
+        '  printf "busctl\\tbusctl\\t\\n"',
+        '  names=$(busctl --user list --no-legend 2>/dev/null | cut -d" " -f1)',
+        '  while IFS="|" read -r id name; do',
+        '    [ -n "$id" ] || continue',
+        '    if printf "%s\\n" "$names" | grep -qxF "$name"; then printf "%s\\t%s\\t\\n" "$id" "$name"; else printf "%s\\t\\t\\n" "$id"; fi',
+        '  done <<EOF',
+        '$QS_BUS',
+        'EOF',
+        'fi',
         'command -v systemctl >/dev/null 2>&1 || exit 0',
         'while IFS="|" read -r id scope unit; do',
         '  [ -n "$id" ] || continue',
@@ -312,7 +400,9 @@ QtObject {
         command: ["sh", "-c", root.probeScript, "sh", root.stateDir]
         environment: ({
                 QS_DEPS: root.manifest.map(e => e.id + "|" + e.names.join(" ") + "|" + (e.min ? "--version" : "")).join("\n"),
-                QS_SERVICES: root.services.map(e => e.id + "|" + e.scope + "|" + e.unit).join("\n")
+                QS_SERVICES: root.services.map(e => e.id + "|" + e.scope + "|" + e.unit).join("\n"),
+                QS_PY: root.pyModules.map(e => e.id + "|" + e.modules).join("\n"),
+                QS_BUS: root.busNames.map(e => e.id + "|" + e.bus).join("\n")
             })
         stdout: StdioCollector {
             onStreamFinished: root.apply(text)
