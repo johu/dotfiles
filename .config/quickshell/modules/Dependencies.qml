@@ -336,8 +336,13 @@ QtObject {
             : first.feature + ": " + root.why(first.id);
         if (rest > 0)
             body += ". " + rest + " more, see `qs ipc call deps status`";
-        if (root.has("notify-send"))
+        // notify-send is optional, so go to our own notification server over
+        // D-Bus (busctl ships with systemd) before falling back to a toast,
+        // which vanishes after a few seconds and is easy to miss at login.
+        if (root.resolved["notify-send"])
             Quickshell.execDetached(["notify-send", "-a", "Quickshell", "-u", "normal", title, body]);
+        else if (root.resolved["busctl"])
+            Quickshell.execDetached(["busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", "Quickshell", "0", "", title, body, "0", "0", "0"]);
         else
             ToastManager.show(title + ": " + body, "");
     }
