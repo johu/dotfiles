@@ -5,12 +5,26 @@ auto_switch = false
 
 [keys]
 prefix = "ctrl+a"
+split_vertical = "prefix+|"
+split_horizontal = "prefix+minus"
+zoom = "prefix+m"
+resize_mode = "prefix+shift+r"
+clear_pane = "prefix+u"
+reload_config = "prefix+r"
+
+[terminal]
+default_shell = "/usr/bin/zsh"
+new_cwd = "follow"
 
 [experimental]
 kitty_graphics = true
+pane_history = true
 
 [ui.sound]
 enabled = true
 
 [ui]
 agent_panel_sort = "spaces"
+window_title = "{terminal_title}"
+tab_bar_position = "top"
+mouse_scroll_lines = 3
