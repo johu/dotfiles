@@ -9,6 +9,8 @@
 local bridge = { class = '^xwaylandvideobridge$' }
 
 hl.window_rule { match = bridge, tag = '-default-opacity' }
+hl.window_rule { match = bridge, float = true }
+hl.window_rule { match = bridge, size = { 64, 36 } }
 hl.window_rule { match = bridge, opacity = '0 0' }
 hl.window_rule { match = bridge, move = { -200, -200 } }
 hl.window_rule { match = bridge, no_anim = true }
