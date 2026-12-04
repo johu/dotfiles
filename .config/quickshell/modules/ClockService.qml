@@ -463,7 +463,7 @@ Singleton {
         const text = a.time + (a.label !== "" ? "  " + a.label : "");
         root.missed = [{ text: text, atMs: Date.now() }].concat(root.missed).slice(0, 10);
         if (!root.notifyMuted)
-            Quickshell.execDetached(["notify-send", "-a", "Clock", "-i", "alarm-clock", "Missed alarm", text]);
+            Quickshell.execDetached(["notify-send", "-a", "Clock", "-i", "quickshell-clock-missed", "Missed alarm", text]);
     }
 
     // next alarm that will fire: { ms, alarm } or null
@@ -487,7 +487,7 @@ Singleton {
         const first = root.ringing.length === 0;
         root.ringing = root.ringing.concat([{ key: key, kind: kind, id: id, name: name, sub: sub, since: Date.now() }]);
         if (!root.notifyMuted)
-            notifComp.createObject(root, { key: key, args: ["-a", "Clock", "-u", "critical", "-i", kind === "timer" ? "appointment-soon" : "alarm-clock", name, sub] });
+            notifComp.createObject(root, { key: key, args: ["-a", "Clock", "-u", "critical", "-i", kind === "timer" ? "quickshell-clock-timer" : "quickshell-clock-alarm", name, sub] });
         if (first)
             root.beginRing();
         root.ringStarted();

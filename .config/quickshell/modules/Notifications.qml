@@ -125,6 +125,19 @@ Singleton {
         return "";
     }
 
+    // Icon names of the shell's own notifications (the Clock's timer / alarm rings and the missed-alarm notice),
+    // drawn as SVGs in assets/icons: a file path as the icon would become the big preview, a name does not.
+    readonly property var ownIcons: ({
+            "quickshell-clock-timer": "clock-notif-timer.svg",
+            "quickshell-clock-alarm": "clock-notif-alarm.svg",
+            "quickshell-clock-missed": "clock-notif-missed.svg"
+        })
+
+    function ownIconFor(name) {
+        const f = root.ownIcons[(name || "").replace(/^image:\/\/icon\//, "")];
+        return f ? "file://" + Quickshell.shellPath("assets/icons/" + f) : "";
+    }
+
     // Small header icon. notify-send -i fills `image` instead of appIcon, so
     // fall back to it. Skip image://qsimage/..., which doesn't outlive the
     // live notification.
@@ -132,6 +145,9 @@ Singleton {
         // A cached avatar wins over the generic app icon.
         if (notif.cachedImage)
             return notif.cachedImage;
+        const own = root.ownIconFor(notif.appIcon) || root.ownIconFor(notif.image);
+        if (own)
+            return own;
         if (notif.appIcon)
             return "image://icon/" + notif.appIcon;
         if (!notif.image || notif.image.startsWith("image://qsimage/"))
