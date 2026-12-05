@@ -88,7 +88,7 @@ static() {
     [ -z "$out" ] && pass "verify $(basename "$u")" \
       || fail "verify $(basename "$u"): $(echo "$out" | head -2 | tr '\n' ' ')"
   done
-  check "hyprsunset.service enabled" systemctl --user is-enabled hyprsunset.service
+  check "sunsetr.service enabled" systemctl --user is-enabled sunsetr.service
   for u in quickshell.service quickshell-watchdog.service; do
     if grep -q '^PartOf=graphical-session.target' "$UNITS/$u" \
        && grep -q '^After=graphical-session.target' "$UNITS/$u"; then
@@ -102,7 +102,7 @@ static() {
   check "portage-sync.sh: skips when last sync is recent" bash -c \
     "XDG_CACHE_HOME='$tmp' PATH=/usr/bin:/bin '$HYPR/scripts/portage-sync.sh' 2>&1 | grep -q 'skipping'"
   rm -rf "$tmp"
-  check "hyprsunset.conf parses (profiles present)" grep -q '^profile' "$HYPR/hyprsunset.conf"
+  check "sunsetr.toml present" test -f "$HOME/.config/sunsetr/sunsetr.toml"
 }
 
 runtime() {
@@ -129,14 +129,13 @@ runtime() {
 
   echo "== runtime: services"
   local s
-  for s in hyprsunset hyprpolkitagent nm-applet cliphist hypridle hyprpaper xwaylandvideobridge quickshell quickshell-watchdog pipewire wireplumber; do
+  for s in sunsetr hyprpolkitagent nm-applet cliphist hypridle hyprpaper xwaylandvideobridge quickshell quickshell-watchdog pipewire wireplumber; do
     check "$s.service active" systemctl --user is-active --quiet "$s.service"
   done
   # take the signature from the systemd manager so a stale shell env can't mislead
   local sig
   sig=$(systemctl --user show-environment | sed -n 's/^HYPRLAND_INSTANCE_SIGNATURE=//p')
-  check "hyprsunset answers on its socket" \
-    env HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl hyprsunset temperature
+  check "sunsetr reports status" sunsetr status
   check "videobridge tray icon is filtered in Tray.qml" \
     grep -q 'Xwayland Video Bridge' "$HOME/.config/quickshell/modules/Tray.qml"
   local want bar
