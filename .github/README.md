@@ -40,6 +40,9 @@ calendar, media, network, Bluetooth, keybinds and more.
 | `.config/{ghostty,alacritty,kitty,foot}` | Terminals |
 | `.config/{zsh,tmux,yazi,btop,bat,git}` | Shell and CLI tooling |
 
+Neovim lives in its own repository:
+[johu/nvim](https://github.com/johu/nvim).
+
 ## Install
 
 The repo is a bare repository whose work tree is `$HOME`, so tracked
