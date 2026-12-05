@@ -1,0 +1,4 @@
+# Night light disabled (game mode, manual off)
+transition_mode = "static"
+static_temp = 6500
+static_gamma = 100

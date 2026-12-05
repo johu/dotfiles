@@ -1,0 +1,4 @@
+# Night light forced on (manual toggle)
+transition_mode = "static"
+static_temp = 4500
+static_gamma = 100
