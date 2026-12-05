@@ -5,91 +5,62 @@ import Quickshell.Io
 Text {
     id: root
 
-    // hyprsunset follows hyprsunset.conf; this toggle is a manual override via
-    // its control socket. The socket can't report state, so `active` is
-    // re-derived from the profile times once a scheduled transition passes.
+    // sunsetr (geo mode) runs as sunsetr.service and follows sunrise/sunset.
+    // This toggle is a manual override via presets (~/.config/sunsetr/presets):
+    //   neutral = static 6500K (night light off), warm = static 4500K (on).
+    // `sunsetr preset default` returns to the geo schedule, which we do once
+    // the next scheduled transition has passed. Game mode (SUPER + F2) forces
+    // the neutral preset.
     property bool active: false
     property bool present: false
     property bool gameModeActive: false
-    property string pendingCommand: ""
-    property var profiles: []
-    // Epoch-minute of the next scheduled transition after the last manual
-    // click; -1 means follow the schedule.
+    property string activePreset: "default"
+    property string pendingPreset: ""
+    // Epoch-ms of the next scheduled transition after the last manual click;
+    // -1 means follow the schedule.
     property real overrideUntil: -1
+    property real nextPeriodMs: -1
 
-    readonly property string socketPath: Quickshell.env("XDG_RUNTIME_DIR") + "/hypr/" + Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") + "/.hyprsunset.sock"
-
-    function sendCommand(cmd) {
-        pendingCommand = cmd;
-        sock.connected = true;
+    function setPreset(name) {
+        presetProc.command = ["sunsetr", "preset", name];
+        presetProc.running = true;
     }
 
-    // `present` only updates on a connection attempt and the socket closes
-    // after each send, so hyprsunset coming or going goes unnoticed. Ping with
-    // no pendingCommand: connect and disconnect without re-sending gamma.
-    function checkPresence() {
-        sock.connected = true;
+    function toggle() {
+        if (gameModeActive || !present)
+            return;
+        active = !active;
+        overrideUntil = nextPeriodMs;
+        setPreset(active ? "warm" : "neutral");
     }
 
-    function minutesOfDay(date) {
-        return date.getHours() * 60 + date.getMinutes();
-    }
-
-    // Active state the schedule enforces now: the latest profile at or before
-    // `nowMinutes`, wrapping to the previous day's last profile.
-    function scheduleActiveAt(nowMinutes) {
-        if (profiles.length === 0)
-            return false;
-        let current = profiles[profiles.length - 1];
-        for (const p of profiles) {
-            if (p.minutes <= nowMinutes)
-                current = p;
-        }
-        return current.active;
-    }
-
-    function nextTransitionEpochAfter(nowDate) {
-        if (profiles.length === 0)
-            return -1;
-        const nowMinutes = minutesOfDay(nowDate);
-        let delta = -1;
-        for (const p of profiles) {
-            if (p.minutes > nowMinutes) {
-                delta = p.minutes - nowMinutes;
-                break;
-            }
-        }
-        if (delta < 0)
-            delta = profiles[0].minutes + 1440 - nowMinutes;
-        return Math.floor(nowDate.getTime() / 60000) + delta;
+    function refresh() {
+        if (!statusProc.running)
+            statusProc.running = true;
     }
 
     function resync() {
         if (gameModeActive) {
-            // hyprsunset's own scheduler can apply a profile at any time
-            // (e.g. 22:00) without telling us, so re-assert identity on
-            // every tick instead of only on the active->inactive edge.
-            active = false;
-            sendCommand("identity");
+            if (activePreset !== "neutral")
+                setPreset("neutral");
             return;
         }
-        const now = new Date();
-        const nowEpoch = Math.floor(now.getTime() / 60000);
-        if (overrideUntil >= 0 && nowEpoch < overrideUntil)
-            return;
-        overrideUntil = -1;
-        active = scheduleActiveAt(minutesOfDay(now));
+        if (overrideUntil >= 0 && Date.now() >= overrideUntil) {
+            overrideUntil = -1;
+            setPreset("default");
+        }
+        refresh();
     }
 
     Timer {
-        interval: 30000
+        interval: 10000
         running: true
         repeat: true
+        triggeredOnStart: true
         onTriggered: root.resync()
     }
 
     // Game mode (SUPER + F2, see hypr/keybinds.lua) touches/removes this file.
-    // Night light must not run then; poll since hyprsunset can't push.
     Timer {
         interval: 2000
         running: true
@@ -106,63 +77,38 @@ Text {
                 if (nowActive === root.gameModeActive)
                     return;
                 root.gameModeActive = nowActive;
-                root.resync();
-            }
-        }
-    }
-
-    Timer {
-        interval: 15000
-        running: true
-        repeat: true
-        onTriggered: root.checkPresence()
-    }
-
-    Socket {
-        id: sock
-        path: root.socketPath
-        onConnectionStateChanged: {
-            if (connected) {
-                root.present = true;
-                if (root.pendingCommand.length > 0) {
-                    write(root.pendingCommand + "\n");
-                    flush();
-                    pendingCommand = "";
+                if (nowActive) {
+                    root.overrideUntil = -1;
+                    root.active = false;
+                    root.setPreset("neutral");
+                } else {
+                    root.setPreset("default");
                 }
-                connected = false;
             }
         }
-        onError: root.present = false
     }
 
     Process {
-        id: confReader
-        command: ["sh", "-c", "cat ~/.config/hypr/hyprsunset.conf 2>/dev/null"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const parsed = [];
-                const blockRe = /profile\s*\{([^}]*)\}/g;
-                let match;
-                while ((match = blockRe.exec(this.text)) !== null) {
-                    const block = match[1];
-                    const timeMatch = block.match(/time\s*=\s*(\d+):(\d+)/);
-                    if (!timeMatch)
-                        continue;
-                    parsed.push({
-                        minutes: parseInt(timeMatch[1], 10) * 60 + parseInt(timeMatch[2], 10),
-                        active: /temperature\s*=/.test(block)
-                    });
-                }
-                parsed.sort((a, b) => a.minutes - b.minutes);
-                root.profiles = parsed;
-                root.resync();
-            }
-        }
+        id: presetProc
+        onRunningChanged: if (!running) root.refresh()
     }
 
-    Component.onCompleted: {
-        sendCommand("gamma 100");
-        confReader.running = true;
+    Process {
+        id: statusProc
+        command: ["sunsetr", "status", "--json"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const st = JSON.parse(this.text);
+                    root.present = true;
+                    root.activePreset = st.active_preset || "default";
+                    root.nextPeriodMs = st.next_period ? Date.parse(st.next_period) : -1;
+                    root.active = st.current_temp < 6400;
+                } catch (e) {
+                    root.present = false;
+                }
+            }
+        }
     }
 
     text: root.active ? "\uf186" : "\uf185"
@@ -177,11 +123,7 @@ Text {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
         onClicked: {
-            if (root.gameModeActive)
-                return;
-            root.active = !root.active;
-            root.overrideUntil = root.nextTransitionEpochAfter(new Date());
-            root.sendCommand(root.active ? "temperature 4500" : "identity");
+            root.toggle();
         }
     }
 }

@@ -108,11 +108,7 @@ PanelWindow {
     }
 
     function toggleNightLight() {
-        if (nightLogic.gameModeActive)
-            return;
-        nightLogic.active = !nightLogic.active;
-        nightLogic.overrideUntil = nightLogic.nextTransitionEpochAfter(new Date());
-        nightLogic.sendCommand(nightLogic.active ? "temperature 4500" : "identity");
+        nightLogic.toggle();
     }
 
     // Lets other modules (SystemActions/launcher) read and toggle these.
