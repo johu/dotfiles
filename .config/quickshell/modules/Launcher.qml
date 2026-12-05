@@ -1005,7 +1005,20 @@ PanelWindow {
         return scored.map(s => s.entry);
     }
 
-    function open() {
+    // The launcher opens on the monitor that has the focus (the bar's monitor when that is unknown), `preferMain`
+    // forces the bar's monitor. It never moves while it is on screen or while a view exists: the view (also one
+    // parked on another workspace) belongs to its monitor and its workspace. A window cannot change screen
+    // smoothly while it is visible either (Capture.qml does the same).
+    function retarget(preferMain) {
+        if (root.visible || root.viewExists)
+            return;
+        const name = preferMain ? "" : Hyprland.focusedMonitor?.name;
+        const match = name ? Quickshell.screens.find(s => s.name === name) : null;
+        root.screen = match ?? Env.targetScreen();
+    }
+
+    function open(preferMain) {
+        root.retarget(preferMain === true);
         root.query = "";
         // searchInput.text isn't bound to root.query, so clear it separately or a
         // stale query lingers on reopen.
@@ -1030,10 +1043,11 @@ PanelWindow {
         root.visible = true;
     }
 
+    // A ringing timer / alarm always shows on the bar's monitor, wherever the focus is.
     function showClock() {
         if (root.visible && root.viewActive && root.viewName === "clock")
             return;
-        root.open();
+        root.open(true);
         root.openView("clock");
     }
 
