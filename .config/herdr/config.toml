@@ -28,3 +28,4 @@ agent_panel_sort = "spaces"
 window_title = "{terminal_title}"
 tab_bar_position = "top"
 mouse_scroll_lines = 3
+sidebar_collapsed_mode = "hidden"
