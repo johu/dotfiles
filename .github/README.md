@@ -1,6 +1,6 @@
 # dotfiles
 
-Gentoo + [Hyprland](https://hypr.land) desktop with a hand-written
+Gentoo + [Hyprland](https://hypr.land) desktop with a
 [Quickshell](https://quickshell.org) bar, dashboard and launcher. Themed
 with tokyonight, managed with [dotbare](https://github.com/kazhala/dotbare).
 
