@@ -5,12 +5,29 @@ auto_switch = false
 
 [keys]
 prefix = "ctrl+a"
-split_vertical = "prefix+|"
-split_horizontal = "prefix+minus"
-zoom = "prefix+m"
+split_vertical = ["prefix+|", "ctrl+alt+|"]
+split_horizontal = ["prefix+minus", "ctrl+alt+minus"]
+zoom = ["prefix+m", "ctrl+alt+m"]
 resize_mode = "prefix+shift+r"
-clear_pane = "prefix+u"
+clear_pane = ["prefix+u", "ctrl+alt+u"]
 reload_config = "prefix+r"
+new_tab = ["prefix+c", "ctrl+alt+c"]
+next_tab = ["prefix+n", "ctrl+alt+n"]
+previous_tab = ["prefix+p", "ctrl+alt+p"]
+switch_tab = ["prefix+1..9", "ctrl+alt+1..9"]
+close_pane = ["prefix+x", "ctrl+alt+x"]
+toggle_sidebar = ["prefix+b", "ctrl+alt+b"]
+workspace_picker = ["prefix+w", "ctrl+alt+w"]
+goto = ["prefix+g", "ctrl+alt+k"]
+edit_scrollback = ["prefix+e", "ctrl+alt+e"]
+focus_pane_left = ["prefix+h", "ctrl+alt+left"]
+focus_pane_down = ["prefix+j", "ctrl+alt+down"]
+focus_pane_up = ["prefix+k", "ctrl+alt+up"]
+focus_pane_right = ["prefix+l", "ctrl+alt+right"]
+resize_pane_left = "ctrl+shift+alt+left"
+resize_pane_down = "ctrl+shift+alt+down"
+resize_pane_up = "ctrl+shift+alt+up"
+resize_pane_right = "ctrl+shift+alt+right"
 
 [terminal]
 default_shell = "/usr/bin/zsh"
