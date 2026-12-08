@@ -23,6 +23,7 @@ hl.bind(mod .. ' + ALT + N', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc cal
 hl.bind(mod .. ' + ALT + S', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view system', { desc = 'Views: System' })
 hl.bind(mod .. ' + ALT + T', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view notifications', { desc = 'Views: Notifications' })
 hl.bind(mod .. ' + ALT + W', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view weather', { desc = 'Views: Weather' })
+hl.bind(mod .. ' + ALT + Y', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call launcher view systemd', { desc = 'Views: Systemd' })
 hl.bind('CTRL + ALT + L', hl.dsp.exec_cmd 'hyprlock', { desc = 'Lock screen' })
 hl.bind(mod .. ' + PRINT', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call capture window', { desc = 'Screenshot window' })
 hl.bind('PRINT', hl.dsp.exec_cmd 'qs -p ~/.config/quickshell ipc call capture region', { desc = 'Screenshot region' })
@@ -187,8 +188,22 @@ end)
 
 -- w is always nil here on Hyprland 0.56.2; use the event only as a
 -- "something closed" trigger and re-check the live window list.
+-- Debounced: Hunt (and other games) show a splash window with a
+-- steam_app_ class that closes just before the real game window opens,
+-- which would otherwise flip game mode off and straight back on.
+local DISABLE_GRACE_MS = 5000
+local disable_pending = false
+
 hl.on('window.destroy', function()
-  if game_mode and not any_steam_game_running() then
-    disable_game_mode()
+  if not game_mode or disable_pending or any_steam_game_running() then
+    return
   end
+
+  disable_pending = true
+  hl.timer(function()
+    disable_pending = false
+    if game_mode and not any_steam_game_running() then
+      disable_game_mode()
+    end
+  end, { timeout = DISABLE_GRACE_MS, type = 'oneshot' })
 end)
