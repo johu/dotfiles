@@ -260,8 +260,21 @@ Singleton {
             root.cacheLiveImage(key, notif.image);
     }
 
+    // Apps whose notifications show as popups but never enter history
+    // (Portage/Gentoo sync + update notices from PortageUpdates.qml).
+    readonly property var historyExcludedApps: ["Portage"]
+
     function onNotifClosed(key) {
         delete root.liveById[key];
+        const done = root.notifications.find(e => e.key === key);
+        if (done && root.historyExcludedApps.indexOf(done.appName) >= 0) {
+            if (done.cachedImage)
+                imageCache.deleteCachedMany([done.cachedImage]);
+            root.notifications = root.notifications.filter(e => e.key !== key);
+            root.persistHistory();
+            root.promoteQueued();
+            return;
+        }
         root.notifications = root.notifications.map(e => e.key === key ? Object.assign({}, e, {
                     popup: false,
                     queued: false,
@@ -353,7 +366,7 @@ Singleton {
 
     function restoreFromAdapter() {
         root.dnd = adapter.dnd;
-        root.notifications = (adapter.history || []).map(h => Object.assign({}, h, {
+        root.notifications = (adapter.history || []).filter(h => root.historyExcludedApps.indexOf(h.appName) < 0).map(h => Object.assign({}, h, {
                     richBody: root.linkify(h.body || ""),
                     iconSource: root.iconSourceFor(h),
                     previewImage: root.previewImageFor(h),
